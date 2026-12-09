@@ -499,6 +499,21 @@ impl GcState {
         }
     }
 
+    /// The objects tagged with `owner` itself, without the unowned ones that
+    /// [`Self::get_objects`] adds.
+    pub fn get_owned_objects(&self, owner: GcOwner) -> Vec<PyObjectRef> {
+        let mut result = Vec::new();
+        for list in self.generation_lists.iter().chain([&self.permanent_list]) {
+            result.extend(
+                list.read()
+                    .iter()
+                    .filter(|obj| obj.gc_owner() == owner)
+                    .filter_map(|obj| obj.try_to_owned()),
+            );
+        }
+        result
+    }
+
     /// Get the objects `owner` tracks (for gc.get_objects), plus the ones no
     /// interpreter owns.
     /// If generation is None, returns all such objects.
@@ -1392,6 +1407,15 @@ impl GcInterpreterState {
     /// The tracked objects this interpreter can reach (for gc.get_objects).
     pub fn get_objects(&self, generation: Option<i32>) -> Vec<PyObjectRef> {
         gc_state().get_objects(generation, self.owner)
+    }
+
+    /// The tracked objects that belong to this interpreter alone: not the
+    /// unowned ones that [`Self::get_objects`] also returns, which every
+    /// interpreter shares (the shared context's, and some made while an
+    /// interpreter is built, such as its `sys` and `builtins`). For an
+    /// embedder that tears an interpreter down by hand while others live.
+    pub fn get_owned_objects(&self) -> Vec<PyObjectRef> {
+        gc_state().get_owned_objects(self.owner)
     }
 
     /// Move the objects this interpreter could collect into the permanent
