@@ -3690,9 +3690,15 @@ impl ExecutingFrame<'_> {
             // pulls in does not sit inside the dispatch loop, where it
             // inflates register pressure (and hence per-instruction spills)
             // for every opcode.
+            //
+            // `hook_due`: the instruction count reached the instruction hook's
+            // next check (see `vm::instructions`).
             #[cold]
             #[inline(never)]
-            fn eval_breaker_work(vm: &VirtualMachine) -> PyResult<()> {
+            fn eval_breaker_work(vm: &VirtualMachine, hook_due: bool) -> PyResult<()> {
+                if hook_due {
+                    vm.run_instruction_hook()?;
+                }
                 vm.check_signals()?;
                 // Run a scheduled automatic collection here — a safepoint with
                 // no interpreter locks held — instead of synchronously inside
@@ -3701,8 +3707,9 @@ impl ExecutingFrame<'_> {
                 vm.run_scheduled_gc();
                 Ok(())
             }
-            if vm.eval_breaker_tripped()
-                && let Err(exception) = eval_breaker_work(vm)
+            let hook_due = vm.instructions.tick();
+            if (hook_due || vm.eval_breaker_tripped())
+                && let Err(exception) = eval_breaker_work(vm, hook_due)
             {
                 #[cold]
                 fn handle_signal_exception(

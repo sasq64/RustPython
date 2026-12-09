@@ -10,6 +10,7 @@ pub(crate) mod compile_mode;
 pub use compile::VmCompileError;
 mod context;
 pub mod crossinterp;
+mod instructions;
 mod interpreter;
 mod method;
 #[cfg(feature = "rustpython-compiler")]
@@ -61,6 +62,7 @@ use std::{
 };
 
 pub use context::Context;
+pub use instructions::InstructionHook;
 pub use interpreter::{Interpreter, InterpreterBuilder};
 pub(crate) use method::PyMethod;
 pub use runtime::{
@@ -125,6 +127,8 @@ pub struct VirtualMachine {
     pub asyncio_running_task: RefCell<Option<PyObjectRef>>,
     /// Active Context stack for this thread and interpreter (PEP 567 / contextvars)
     pub context_stack: RefCell<Vec<PyObjectRef>>,
+    /// Bytecode instructions executed, and the hook run every n of them.
+    pub(crate) instructions: instructions::InstructionCounter,
     pub(crate) callable_cache: CallableCache,
     /// Side channel for TailCall: the bytecode loop stores the new frame
     /// pointer here before returning `ExecutionResult::TailCall`.
@@ -1280,6 +1284,7 @@ impl VirtualMachine {
             asyncio_running_loop: RefCell::new(None),
             asyncio_running_task: RefCell::new(None),
             context_stack: RefCell::default(),
+            instructions: Default::default(),
             callable_cache: CallableCache::default(),
             pending_tailcall_frame: Cell::new(None),
             pending_tailcall_owner: core::cell::UnsafeCell::new(None),
