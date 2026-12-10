@@ -45,6 +45,8 @@ struct CompiledModule {
 struct CompilationSource {
     kind: CompilationSourceKind,
     span: (Span, Span),
+    /// Top-level packages of a `dir` to leave out (`exclude = "test,idlelib"`).
+    exclude: Vec<String>,
 }
 
 /// Read a source file as text. A byte order mark belongs to the file's
@@ -164,6 +166,9 @@ impl CompilationSource {
                 Diagnostic::spans_error(self.span, format!("Invalid UTF-8 in file name {path:?}"))
             })?;
             if path.is_dir() {
+                if parent.is_empty() && self.exclude.iter().any(|e| e == file_name) {
+                    continue;
+                }
                 let nparent = if parent.is_empty() {
                     file_name.to_string()
                 } else {
@@ -236,6 +241,7 @@ impl PyCompileArgs {
         let mut mode = None;
         let mut source: Option<CompilationSource> = None;
         let mut crate_name = None;
+        let mut exclude = Vec::new();
 
         fn assert_source_empty(source: Option<&CompilationSource>) -> Result<(), syn::Error> {
             if let Some(source) = source {
@@ -278,6 +284,7 @@ impl PyCompileArgs {
                 source = Some(CompilationSource {
                     kind: CompilationSourceKind::SourceCode(code),
                     span: (ident.span(), meta.input.cursor().span()),
+                    exclude: Vec::new(),
                 });
             } else if ident == "file" {
                 assert_source_empty(source.as_ref())?;
@@ -285,6 +292,7 @@ impl PyCompileArgs {
                 source = Some(CompilationSource {
                     kind: CompilationSourceKind::File { base, rel_path },
                     span: (ident.span(), meta.input.cursor().span()),
+                    exclude: Vec::new(),
                 });
             } else if ident == "dir" {
                 if !allow_dir {
@@ -296,7 +304,15 @@ impl PyCompileArgs {
                 source = Some(CompilationSource {
                     kind: CompilationSourceKind::Dir { base, rel_path },
                     span: (ident.span(), meta.input.cursor().span()),
+                    exclude: Vec::new(),
                 });
+            } else if ident == "exclude" {
+                exclude = check_str()?
+                    .value()
+                    .split(',')
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty())
+                    .collect();
             } else if ident == "crate_name" {
                 let name = check_str()?.parse()?;
                 crate_name = Some(name);
@@ -307,12 +323,13 @@ impl PyCompileArgs {
         })
         .parse2(input)?;
 
-        let source = source.ok_or_else(|| {
+        let mut source = source.ok_or_else(|| {
             syn::Error::new(
                 Span::call_site(),
                 "Must have either file or source in py_compile!()/py_freeze!()",
             )
         })?;
+        source.exclude = exclude;
 
         Ok(Self {
             source,

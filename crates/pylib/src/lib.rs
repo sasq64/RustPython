@@ -13,4 +13,10 @@ pub const LIB_PATH: &str = match option_env!("win_lib_path") {
 
 #[cfg(feature = "freeze-stdlib")]
 pub const FROZEN_STDLIB: &rustpython_compiler_core::frozen::FrozenLib =
-    rustpython_derive::py_freeze!(dir = "../Lib", crate_name = "rustpython_compiler_core");
+    rustpython_derive::py_freeze!(
+        dir = "../Lib",
+        // CPython's test suite (most of `Lib`'s size), IDLE, Tk (no `_tkinter`) and the
+        // pip/venv installers: frozen, they made an embedded build (wasm) much bigger.
+        exclude = "test,idlelib,tkinter,turtledemo,ensurepip,venv",
+        crate_name = "rustpython_compiler_core"
+    );
